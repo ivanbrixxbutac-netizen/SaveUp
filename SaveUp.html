@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SaveUp Savings Tracker</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:18px;background:#0b1220;color:#f4f7fb;font:15px Arial,sans-serif}.app{max-width:760px;margin:auto}
+header,.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}h1{margin:5px 0;font-size:28px}h2{font-size:19px;margin:4px 0 14px}.muted{color:#9eacc2}.card{background:#121d30;border:1px solid #293951;border-radius:16px;padding:17px;margin:15px 0}.total{font-size:34px;font-weight:800;margin:8px 0}
+button{border:0;border-radius:10px;padding:11px 14px;background:#4f8cff;color:white;font-weight:bold;cursor:pointer}button:active{opacity:.75;transform:scale(.98)}.secondary{background:#263650}.green{background:#28c58b;color:#06271d}.red{background:#a83c4c}
+label{display:block;color:#aab8cb;font-size:13px;margin-top:10px}input{display:block;width:100%;padding:12px;margin:6px 0 12px;border-radius:9px;border:1px solid #3a4b65;background:#0c1728;color:white;font-size:16px}
+.goal{background:#1a2941;padding:14px;border-radius:13px;margin:12px 0}.progress{height:9px;background:#34445e;border-radius:20px;overflow:hidden;margin:10px 0}.bar{height:100%;background:#28c58b}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.actions button{font-size:13px;padding:9px 11px}.empty{color:#9eacc2;padding:12px 0}.history-item{padding:10px 0;border-bottom:1px solid #293951}.hidden{display:none!important}
+.modal{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;padding:18px}.modal.open{display:flex}.modalbox{width:100%;max-width:480px;background:#121d30;border:1px solid #3a4b65;border-radius:16px;padding:19px;max-height:85vh;overflow:auto}
+</style>
+</head>
+<body>
+<div class="app">
+<header><div><h1>SaveUp</h1><div class="muted">Your simple savings tracker</div></div><button type="button" class="secondary" id="tutorialBtn">How to use</button></header>
+<section class="card"><div class="muted">TOTAL SAVINGS</div><div class="total" id="total">₱0.00</div><div class="muted">Combined savings from all goals</div></section>
+<section class="card"><h2>Create a savings goal</h2><label for="goalName">Goal name</label><input id="goalName" placeholder="e.g. New headphones"><label for="goalTarget">Target amount (₱)</label><input id="goalTarget" type="number" min="1" step="0.01" placeholder="e.g. 1500"><button type="button" id="createBtn">+ Create goal</button></section>
+<section class="card"><div class="row"><h2>Your goals</h2><span class="muted" id="goalCount">0 goals</span></div><div id="goals"></div></section>
+<section class="card"><div class="row"><h2>Transaction history</h2><button type="button" class="secondary" id="clearHistoryBtn">Clear history</button></div><div id="history"></div></section>
+<section class="card"><h2>Backup & settings</h2><div class="actions"><button type="button" class="secondary" id="exportBtn">Export backup</button><button type="button" class="secondary" id="importBtn">Import backup</button><button type="button" class="red" id="resetBtn">Reset all data</button><input id="importFile" class="hidden" type="file" accept=".json,application/json"></div><p class="muted">Data is saved in this browser when storage is available. This app records savings; it does not transfer real money.</p><p class="muted" id="storageNote"></p></section>
+</div>
+<div class="modal" id="modal"><div class="modalbox"><div class="row"><h2 id="modalTitle">SaveUp</h2><button type="button" class="secondary" id="closeModalBtn">Close</button></div><div id="modalBody"></div></div></div>
+<script>
+(function(){
+"use strict";
+const KEY="saveup_tracker_v2";
+let data={goals:[],history:[]};
+let storageOK=true;
+try{const raw=window.localStorage.getItem(KEY);if(raw){const parsed=JSON.parse(raw);if(parsed&&Array.isArray(parsed.goals)&&Array.isArray(parsed.history))data=parsed;}}catch(e){storageOK=false;}
+const $=id=>document.getElementById(id);
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(data));storageOK=true;$("storageNote").textContent="Saved on this device.";}catch(e){storageOK=false;$("storageNote").textContent="This preview does not allow saving. Buttons still work while this page stays open.";}}
+function fmt(n){return "₱"+Number(n||0).toLocaleString("en-PH",{minimumFractionDigits:2,maximumFractionDigits:2});}
+function total(){return data.goals.reduce((sum,g)=>sum+Number(g.saved||0),0);}
+function safeText(tag,text,className){const el=document.createElement(tag);el.textContent=text;if(className)el.className=className;return el;}
+function render(){
+ $("total").textContent=fmt(total());$("goalCount").textContent=data.goals.length+" goals";
+ const goals=$("goals");goals.replaceChildren();
+ if(!data.goals.length)goals.append(safeText("div","No goals yet. Create your first goal above.","empty"));
+ data.goals.forEach(g=>{
+  const wrap=document.createElement("div");wrap.className="goal";
+  const top=document.createElement("div");top.className="row";top.append(safeText("strong",g.name),safeText("span",Math.min(100,g.target?g.saved/g.target*100:0).toFixed(1)+"%","muted"));
+  wrap.append(top,safeText("div",fmt(g.saved)+" saved of "+fmt(g.target),"muted"));
+  const track=document.createElement("div");track.className="progress";const bar=document.createElement("div");bar.className="bar";bar.style.width=Math.min(100,g.target?g.saved/g.target*100:0)+"%";track.append(bar);wrap.append(track);
+  const actions=document.createElement("div");actions.className="actions";
+  [["Add","green"],["Withdraw","secondary"],["Edit","secondary"],["Delete","red"]].forEach(([label,cls])=>{const b=document.createElement("button");b.type="button";b.className=cls;b.textContent=label;b.addEventListener("click",()=>goalAction(g.id,label.toLowerCase()));actions.append(b);});
+  wrap.append(actions);goals.append(wrap);
+ });
+ const history=$("history");history.replaceChildren();
+ if(!data.history.length)history.append(safeText("div","No transactions yet.","empty"));
+ data.history.slice().reverse().slice(0,50).forEach(t=>history.append(safeText("div",t.type+" · "+t.goal+" · "+fmt(t.amount)+" · "+t.date,"history-item")));
+}
+function addGoal(){const name=$("goalName").value.trim(),target=Number($("goalTarget").value);if(!name||!Number.isFinite(target)||target<=0){alert("Enter a goal name and a target amount greater than zero.");return;}data.goals.push({id:Date.now()+Math.random(),name,target,saved:0});$("goalName").value="";$("goalTarget").value="";persist();render();}
+function openModal(title,content){$("modalTitle").textContent=title;$("modalBody").replaceChildren(content);$("modal").classList.add("open");}
+function closeModal(){$("modal").classList.remove("open");}
+function goalAction(id,action){const g=data.goals.find(x=>x.id===id);if(!g)return;
+ if(action==="delete"){if(confirm("Delete this goal?")){data.goals=data.goals.filter(x=>x.id!==id);persist();render();}return;}
+ if(action==="edit"){const name=prompt("New goal name:",g.name);if(name===null)return;const target=prompt("New target amount:",String(g.target));if(target===null)return;if(!name.trim()||Number(target)<=0){alert("Please enter valid details.");return;}g.name=name.trim();g.target=Number(target);persist();render();return;}
+ const isAdd=action==="add";const box=document.createElement("div");box.append(safeText("p",g.name+" · Current saved: "+fmt(g.saved),"muted"));const label=safeText("label","Amount (₱)");const input=document.createElement("input");input.type="number";input.min="0.01";input.step="0.01";input.placeholder="Enter amount";input.id="transactionAmount";const confirmBtn=document.createElement("button");confirmBtn.type="button";confirmBtn.className=isAdd?"green":"red";confirmBtn.textContent=isAdd?"Add savings":"Withdraw";confirmBtn.addEventListener("click",()=>{const amount=Number(input.value);if(!Number.isFinite(amount)||amount<=0){alert("Enter an amount greater than zero.");return;}if(!isAdd&&amount>g.saved){alert("You cannot withdraw more than the saved amount.");return;}g.saved+=isAdd?amount:-amount;data.history.push({type:isAdd?"Added":"Withdrawn",goal:g.name,amount,date:new Date().toLocaleString()});persist();render();closeModal();});box.append(label,input,confirmBtn);openModal(isAdd?"Add money":"Withdraw money",box);
+}
+function tutorial(){const box=document.createElement("div");const ol=document.createElement("ol");["Create a goal and enter its target amount.","Tap Add on that goal to record money saved.","Total Savings automatically combines all goal balances.","Use Withdraw to subtract a recorded amount.","Use Edit or Delete to manage a goal.","Review your changes in Transaction History.","Export Backup to save a copy of your records."].forEach(s=>ol.append(safeText("li",s)));box.append(ol,safeText("p","This app only tracks amounts you enter. It does not move real money.","muted"));openModal("How to use SaveUp",box);}
+function exportBackup(){const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="saveup-backup.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function importBackup(file){if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const x=JSON.parse(reader.result);if(!x||!Array.isArray(x.goals)||!Array.isArray(x.history))throw Error();data=x;persist();render();alert("Backup imported.");}catch(e){alert("Invalid backup file.");}};reader.readAsText(file);}
+$("createBtn").addEventListener("click",addGoal);
+$("tutorialBtn").addEventListener("click",tutorial);
+$("closeModalBtn").addEventListener("click",closeModal);
+$("clearHistoryBtn").addEventListener("click",()=>{if(confirm("Clear transaction history?")){data.history=[];persist();render();}});
+$("resetBtn").addEventListener("click",()=>{if(confirm("Delete all goals and history? This cannot be undone.")){data={goals:[],history:[]};persist();render();}});
+$("exportBtn").addEventListener("click",exportBackup);
+$("importBtn").addEventListener("click",()=>$("importFile").click());
+$("importFile").addEventListener("change",e=>{importBackup(e.target.files[0]);e.target.value="";});
+$("modal").addEventListener("click",e=>{if(e.target===$("modal"))closeModal();});
+if(!storageOK)$("storageNote").textContent="Storage is blocked in this preview; buttons work, but data may not remain after closing.";
+else $("storageNote").textContent="Saved on this device.";
+render();
+})();
+</script>
+</body>
+</html>
